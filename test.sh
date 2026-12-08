@@ -267,3 +267,12 @@ git -C "$hg" add -A; git -C "$hg" -c user.name=t -c user.email=t@t commit -qm h
 "$here/chezmu" backup -G -s "$dg" -t "$hg" >/dev/null
 [ ! -e "$dg/_chezmu/prezto-clones.txt" ] || { echo "FAIL parent repo recorded as prezto"; cat "$dg/_chezmu/prezto-clones.txt"; exit 1; }
 echo "ok prezto"
+
+# ---- new backup folder: git only with the user's global identity
+hi=$t/homeid; mkdir -p "$hi"; echo rc > "$hi/.zshrc"
+out=$(HOME=$hi XDG_CONFIG_HOME=$hi/.config "$here/chezmu" backup -s "$t/gnone" "$hi/.zshrc" </dev/null)
+[ ! -e "$t/gnone/.git" ] && echo "$out" | grep -q 'no global git name/email' || { echo "FAIL git without identity: $out"; exit 1; }
+printf '[user]\n\tname = Test Person\n\temail = tp@example.com\n' > "$hi/.gitconfig"
+HOME=$hi XDG_CONFIG_HOME=$hi/.config "$here/chezmu" backup -s "$t/gyes" "$hi/.zshrc" </dev/null >/dev/null
+[ "$(git -C "$t/gyes" log -1 --format='%an <%ae>')" = 'Test Person <tp@example.com>' ] || { echo "FAIL git with identity"; exit 1; }
+echo "ok git identity"

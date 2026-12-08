@@ -1040,6 +1040,24 @@ func brewDump() {
 func gitVersion() {
 	stamp := time.Now().Format("backup 2006-01-02 15:04:05")
 	if !exists(dotdir + "/.git") {
+		// New folder: only version it with the user's own git identity, and
+		// ask first when there is a terminal (scripts keep auto-commit).
+		name, ok1 := gitOut(dotdir, "config", "--global", "user.name")
+		mail, ok2 := gitOut(dotdir, "config", "--global", "user.email")
+		if !ok1 || !ok2 || name == "" || mail == "" {
+			fmt.Println("git: not versioned (no global git name/email). To version it, run:\n" +
+				"  git config --global user.name \"Your Name\"\n" +
+				"  git config --global user.email you@example.com\n" +
+				"then `chezmu backup` again.")
+			return
+		}
+		if isTTY(os.Stdin) && isTTY(os.Stdout) {
+			fmt.Printf("Make %s a git repo and commit it as %s <%s>? [Y/n]: ", dotdir, name, mail)
+			if a := strings.ToLower(strings.TrimSpace(readLine())); a == "n" || a == "no" {
+				fmt.Println("git: not versioned (add -G to skip this question)")
+				return
+			}
+		}
 		if run("git", "-C", dotdir, "init", "-q") != 0 {
 			fmt.Fprintln(os.Stderr, "chezmu: git not available, backup is unversioned")
 			return

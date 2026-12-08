@@ -48,6 +48,10 @@ to keep a `README.md` in the backup folder that lists the backed-up files as a
 tree (names as in `$HOME`, e.g. `.zshrc`). It remembers the answer; turn it on
 later with `chezmu add-readme`. Restore never copies that README into `$HOME`.
 
+**Git:** a new backup folder becomes a git repo only if you have a global git
+name/email; in a terminal chezmu asks first (`[Y/n]`). Without an identity it
+backs up the files unversioned and tells you how to set one.
+
 Use `-v` to see each skip. It never pushes; `-G` skips the git commit. Files
 removed from `$HOME` stay in the backup (git history keeps them anyway).
 
