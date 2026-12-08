@@ -369,6 +369,15 @@ func defaultDir() string {
 	return ""
 }
 
+// backupDefault is the suggested backup folder: ~/dotfiles.
+func backupDefault() string {
+	h := os.Getenv("HOME")
+	if h == "" {
+		die("set -s, HOME is unset", "", nil)
+	}
+	return h + "/dotfiles"
+}
+
 // ------------------------------------------------------------ backup
 
 type profile struct {
@@ -642,7 +651,7 @@ func resolveDir(optDir string, mayAsk bool) string {
 	if s, ok := savedLocation(); ok {
 		return s
 	}
-	def := defaultDir()
+	def := backupDefault()
 	if !mayAsk || dryRun || !isTTY(os.Stdin) || !isTTY(os.Stdout) {
 		return def
 	}
@@ -667,7 +676,7 @@ func cmdWhere(args []string) int {
 	if s, ok := savedLocation(); ok {
 		fmt.Println(s)
 	} else {
-		fmt.Printf("%s (default; set one with: chezmu where <folder>)\n", defaultDir())
+		fmt.Printf("%s (default; set one with: chezmu where <folder>)\n", backupDefault())
 	}
 	return 0
 }
