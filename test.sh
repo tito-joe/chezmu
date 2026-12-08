@@ -238,10 +238,25 @@ v=$("$here/chezmu" backup -G -v -s "$dp" -t "$hp2")
 for f in dot_zshenv dot_zlogin dot_zlogout dot_p10k.zsh dot_zprezto; do [ ! -e "$dp/$f" ] || { echo "FAIL copied $f"; exit 1; }; done
 echo "$v" | grep -q 'link outside home' && echo "$v" | grep -q 'broken link' && echo "$v" | grep -q 'link to a folder' \
   || { echo "FAIL link skip reasons: $v"; exit 1; }
-[ "$(echo "$v" | grep -c 'dot_zshrc')" -le 1 ] || { echo "FAIL shared profile path visited twice"; exit 1; }
+# zsh and prezto share .zshrc/.zprofile...: a second visit would count as "unchanged"
+echo "$v" | grep -q ' new, 0 updated, 0 unchanged,' || { echo "FAIL shared profile path visited twice: $v"; exit 1; }
 grep -q '^prezto https://example.com/prezto.git [0-9a-f]\{40\}$' "$dp/_chezmu/prezto-clones.txt" || { echo "FAIL prezto manifest"; exit 1; }
 hq=$t/homeq; mkdir -p "$hq"
 "$here/chezmu" -n -t "$hq" "$dp" | grep -q 'prezto: would clone https://example.com/prezto.git' || { echo "FAIL prezto restore plan"; exit 1; }
 mkdir -p "$hq/.zprezto"; "$here/chezmu" -t "$hq" "$dp" | grep -q 'prezto: already installed' || { echo "FAIL prezto kept"; exit 1; }
 [ -f "$hq/.zprofile" ] && [ ! -L "$hq/.zprofile" ] && [ "$(cat "$hq/.zprofile")" = 'export P=1' ] || { echo "FAIL prezto restore file"; exit 1; }
+# links must not smuggle secrets: the real path goes through the same skip rules
+hs2=$t/homesec; ds2=$t/dsec; mkdir -p "$hs2/.ssh"
+echo 'Host x' > "$hs2/.ssh/config"; echo 'machine h login me password p' > "$hs2/.netrc"
+echo 'https://me:tok@github.com' > "$hs2/.git-credentials"; echo rc > "$hs2/.zshrc"
+ln -s "$hs2/.ssh/config" "$hs2/.zshenv"; ln -s "$hs2/.netrc" "$hs2/.zprofile"; ln -s "$hs2/.git-credentials" "$hs2/.zlogin"
+"$here/chezmu" init -s "$ds2" -t "$hs2" zsh >/dev/null
+v=$("$here/chezmu" backup -G -v -s "$ds2" -t "$hs2")
+for f in dot_zshenv dot_zprofile dot_zlogin; do [ ! -e "$ds2/$f" ] || { echo "FAIL secret via link: $f"; echo "$v"; exit 1; }; done
+[ -f "$ds2/dot_zshrc" ] || { echo "FAIL secret test baseline"; exit 1; }
+# manifests never keep credentials from a remote URL
+git -C "$hp2/.zprezto" remote set-url origin https://me:ghp_tok@github.com/x/prezto.git
+"$here/chezmu" backup -G -s "$dp" -t "$hp2" >/dev/null
+grep -q '^prezto https://github.com/x/prezto.git ' "$dp/_chezmu/prezto-clones.txt" && ! grep -q ghp_tok "$dp/_chezmu/prezto-clones.txt" \
+  || { echo "FAIL token kept in manifest"; cat "$dp/_chezmu/prezto-clones.txt"; exit 1; }
 echo "ok prezto"

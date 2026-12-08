@@ -615,6 +615,9 @@ func followLink(path string) (real, why string) {
 	if !strings.HasPrefix(real, homeRoot+"/") {
 		return "", "link outside home"
 	}
+	if skipRel(real[len(homeRoot)+1:]) { // e.g. ~/.zshenv -> ~/.ssh/config or ~/.netrc
+		return "", "link into a skipped path"
+	}
 	return real, ""
 }
 
@@ -623,6 +626,31 @@ func viaNote(via string) string {
 		return ""
 	}
 	return " (via link -> ~" + strings.TrimPrefix(via, homeRoot) + ")"
+}
+
+// cleanURL drops credentials from a git remote URL before it is recorded in
+// a manifest (https://user:TOKEN@host/x -> https://host/x). An ssh user name
+// without a password (ssh://git@host/x) is kept.
+func cleanURL(u string) string {
+	for _, sch := range []string{"https://", "http://", "ssh://"} {
+		if !strings.HasPrefix(u, sch) {
+			continue
+		}
+		rest := u[len(sch):]
+		host := rest
+		if i := strings.IndexByte(rest, '/'); i >= 0 {
+			host = rest[:i]
+		}
+		at := strings.LastIndexByte(host, '@')
+		if at < 0 {
+			return u
+		}
+		if sch == "ssh://" && !strings.Contains(host[:at], ":") {
+			return u
+		}
+		return sch + rest[at+1:]
+	}
+	return u
 }
 
 // ---------------------------------------------------- backup location
@@ -917,8 +945,6 @@ func gitOut(dir string, args ...string) (string, bool) {
 	return line, err == nil && line != ""
 }
 
-// omzManifest: Oh My Zsh custom plugins/themes are usually git clones, which
-// backup skips. Record where each came from (url + commit) so it can be cloned again.
 // preztoManifest records the ~/.zprezto clone (and contrib/ clones) so
 // restore can re-clone them; the clones themselves are never copied.
 func preztoManifest() {
@@ -927,7 +953,7 @@ func preztoManifest() {
 		u, ok1 := gitOut(dir, "remote", "get-url", "origin")
 		r, ok2 := gitOut(dir, "rev-parse", "HEAD")
 		if ok1 && ok2 {
-			fmt.Fprintf(&out, "%s %s %s\n", name, u, r)
+			fmt.Fprintf(&out, "%s %s %s\n", name, cleanURL(u), r)
 		}
 	}
 	base := homeRoot + "/.zprezto"
@@ -950,12 +976,14 @@ func preztoManifest() {
 	writeFile(dotdir+"/_chezmu/prezto-clones.txt", out.String())
 }
 
+// omzManifest: Oh My Zsh custom plugins/themes are usually git clones, which
+// backup skips. Record where each came from (url + commit) so it can be cloned again.
 func omzManifest() {
 	var out strings.Builder
 	base := homeRoot + "/.oh-my-zsh"
 	if u, ok := gitOut(base, "remote", "get-url", "origin"); ok {
 		if r, ok := gitOut(base, "rev-parse", "HEAD"); ok {
-			fmt.Fprintf(&out, "ohmyzsh %s %s\n", u, r)
+			fmt.Fprintf(&out, "ohmyzsh %s %s\n", cleanURL(u), r)
 		}
 	}
 	for _, sub := range []string{"plugins", "themes"} {
@@ -974,7 +1002,7 @@ func omzManifest() {
 			if !ok1 || !ok2 {
 				continue
 			}
-			fmt.Fprintf(&out, "custom/%s/%s %s %s\n", sub, e.Name(), u, r)
+			fmt.Fprintf(&out, "custom/%s/%s %s %s\n", sub, e.Name(), cleanURL(u), r)
 		}
 	}
 	if out.Len() == 0 {
