@@ -34,6 +34,11 @@ run asks which folder to use (Enter keeps `~/dotfiles`) and remembers the answer
 - caches, history, nested git clones, heavy stores (`.pnpm-store`, `.claude/plugins`...)
 - files over 1 MiB (change with `-m KiB`)
 
+**File list:** after the first backup in a terminal, chezmu asks once whether
+to keep a `README.md` in the backup folder that lists the backed-up files as a
+tree (names as in `$HOME`, e.g. `.zshrc`). It remembers the answer; turn it on
+later with `chezmu add-readme`. Restore never copies that README into `$HOME`.
+
 Use `-v` to see each skip. It never pushes; `-G` skips the git commit. Files
 removed from `$HOME` stay in the backup (git history keeps them anyway).
 

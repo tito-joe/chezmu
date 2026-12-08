@@ -189,3 +189,19 @@ XDG_CONFIG_HOME=$cfg HOME=$hr "$here/chezmu" sync restore >/dev/null
 [ "$(cat "$hr/.bashrc")" = 'alias s=1' ] || { echo "FAIL sync restore"; exit 1; }
 if XDG_CONFIG_HOME=$cfg HOME=$hr "$here/chezmu" sync </dev/null 2>/dev/null; then echo "FAIL sync no tty"; exit 1; fi
 echo "ok sync"
+
+# ---- README.md listing: off by default without a terminal, on with add-readme
+cr=$t/cfgr; hm=$t/homem; mkdir -p "$hm/.config/nvim"; echo x > "$hm/.bashrc"; echo y > "$hm/.config/nvim/init.lua"
+XDG_CONFIG_HOME=$cr HOME=$hm "$here/chezmu" backup -G -s "$t/rd" "$hm/.bashrc" "$hm/.config/nvim" </dev/null >/dev/null
+[ ! -f "$t/rd/README.md" ] || { echo "FAIL readme written without asking"; exit 1; }
+XDG_CONFIG_HOME=$cr HOME=$hm "$here/chezmu" where "$t/rd" >/dev/null
+XDG_CONFIG_HOME=$cr HOME=$hm "$here/chezmu" add-readme >/dev/null
+grep -q '^  \.bashrc$' "$t/rd/README.md" && grep -q '^    nvim/$' "$t/rd/README.md" && ! grep -q dot_ "$t/rd/README.md" \
+  || { echo "FAIL readme content"; cat "$t/rd/README.md"; exit 1; }
+echo z > "$hm/.vimrc"
+XDG_CONFIG_HOME=$cr HOME=$hm "$here/chezmu" backup -G "$hm/.vimrc" </dev/null >/dev/null
+grep -q '^  \.vimrc$' "$t/rd/README.md" || { echo "FAIL readme refresh"; exit 1; }
+hn=$t/homen; mkdir -p "$hn"
+XDG_CONFIG_HOME=$cr HOME=$hn "$here/chezmu" apply "$t/rd" >/dev/null
+[ ! -f "$hn/README.md" ] || { echo "FAIL readme restored into home"; exit 1; }
+echo "ok readme"

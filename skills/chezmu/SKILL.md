@@ -46,6 +46,7 @@ Source: https://github.com/tito-joe/chezmu
 | Preview restore | `chezmu -n -v <repo-url-or-dir>` |
 | Restore | `chezmu <repo-url-or-dir>` (or `chezmu apply <dir>`) |
 | Restore branch / other home | `chezmu -b main -t /tmp/home <repo>` |
+| List backed-up files in README.md | `chezmu add-readme` (ask the user first) |
 | Sync with saved folder | `chezmu sync backup` / `chezmu sync restore` |
 
 Plain `chezmu sync` and plain `chezmu init` may ask questions; always pass

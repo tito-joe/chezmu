@@ -931,6 +931,81 @@ func gitVersion() {
 	fmt.Printf("git: committed \"%s\" (not pushed)\n", stamp)
 }
 
+// --------------------------------------------------------- README.md
+
+func readmePrefFile() string { return parentDir(locationFile()) + "/readme" }
+
+// readmeWanted: the saved answer, else ask once in a terminal and save it.
+// Scripts and agents (no terminal) are never asked: no README unless turned on.
+func readmeWanted() bool {
+	if ls, ok := lines(readmePrefFile()); ok && len(ls) > 0 {
+		return ls[0] == "yes"
+	}
+	if !isTTY(os.Stdin) || !isTTY(os.Stdout) {
+		return false
+	}
+	fmt.Print("Keep a README.md in the backup folder that lists the backed-up files? [y/N]: ")
+	a := strings.ToLower(strings.TrimSpace(readLine()))
+	yes := a == "y" || a == "yes"
+	saveReadmePref(yes)
+	fmt.Println("Saved. Turn it on later with: chezmu add-readme")
+	return yes
+}
+
+func saveReadmePref(yes bool) {
+	ans := "no"
+	if yes {
+		ans = "yes"
+	}
+	mkdirs(parentDir(readmePrefFile()), 0755)
+	writeFile(readmePrefFile(), ans+"\n")
+}
+
+// writeReadme writes dotdir/README.md: a tree of what is backed up, each
+// name shown as it appears in $HOME (dot_zshrc -> .zshrc).
+func writeReadme() {
+	var b strings.Builder
+	b.WriteString("# dotfiles\n\nBacked up with [chezmu](https://github.com/tito-joe/chezmu). " +
+		"Names are shown as they appear in your home folder.\n\n" +
+		"Restore: `chezmu apply <this folder>` (add `-n -v` to preview).\n\n```\n~/\n")
+	filepath.WalkDir(dotdir, func(path string, d os.DirEntry, err error) error {
+		if err != nil || path == dotdir {
+			return nil
+		}
+		rel := strings.TrimPrefix(path, dotdir+"/")
+		if rel == ".git" || rel == "README.md" {
+			if d.IsDir() {
+				return filepath.SkipDir
+			}
+			return nil
+		}
+		name, _, _ := mapPart(d.Name())
+		if strings.HasPrefix(rel, "_chezmu") {
+			name = d.Name() // chezmu's own files keep their names
+		}
+		if d.IsDir() {
+			name += "/"
+		}
+		b.WriteString(strings.Repeat("  ", strings.Count(rel, "/")+1) + name + "\n")
+		return nil
+	})
+	b.WriteString("```\n")
+	writeFile(dotdir+"/README.md", b.String())
+}
+
+// cmdAddReadme turns the README on and writes it now.
+func cmdAddReadme(args []string) int {
+	setHome(os.Getenv("HOME"), "HOME is unset or unreadable")
+	dotdir = resolveDir("", true)
+	if !exists(dotdir) {
+		die("backup folder does not exist yet (run chezmu backup first): ", dotdir, nil)
+	}
+	saveReadmePref(true)
+	writeReadme()
+	fmt.Printf("wrote %s/README.md; every backup now refreshes it\n", dotdir)
+	return 0
+}
+
 func cmdBackup(args []string) int {
 	home, dir := os.Getenv("HOME"), ""
 	opts, rest, bad := getopt(args[1:], "s:t:m:nvGah")
@@ -1021,6 +1096,9 @@ func cmdBackup(args []string) int {
 	}
 	fmt.Printf("%d new, %d updated, %d unchanged, %d skipped%s -> %s\n", bNew, bChanged,
 		bSame, bSkipped, suffix, dotdir)
+	if !dryRun && readmeWanted() {
+		writeReadme()
+	}
 	if !dryRun && !noGit {
 		gitVersion()
 	}
@@ -1217,7 +1295,7 @@ func cmdHelp() int {
 	fmt.Print("  git clone <your-backup-repo> ~/dotfiles && chezmu apply ~/dotfiles\n" +
 		"  (apply copies dot_zshrc back to ~/.zshrc, and so on; add -n to preview)\n\n")
 	fmt.Println("Other: chezmu backup -a (every top-level dotfile), chezmu backup <paths> (just those),\n" +
-		"       chezmu where [dir] (show/change the backup folder), -s <dir> (one-off folder),\n" +
+		"       chezmu where [dir] (show/change the backup folder), chezmu add-readme (list files in README.md), -s <dir> (one-off folder),\n" +
 		"       -t <dir> (other home), -G (skip the git commit)")
 	return 0
 }
@@ -1364,6 +1442,8 @@ func main() {
 	switch a[1] {
 	case "sync":
 		os.Exit(cmdSync(a[1:]))
+	case "add-readme":
+		os.Exit(cmdAddReadme(a[1:]))
 	case "where":
 		os.Exit(cmdWhere(a[1:]))
 	case "init":
