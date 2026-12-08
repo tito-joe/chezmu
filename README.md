@@ -21,6 +21,12 @@ Without [Task](https://taskfile.dev): `CGO_ENABLED=0 go build -o chezmu .`
 Only your login shell's files are picked (zsh user: `.zshrc`, `.zprofile`...,
 not `.bashrc`); chezmu reads it from the system, not from `$SHELL`.
 
+**Prezto and Oh My Zsh** are detected for zsh users. Their config is copied,
+and the framework clone itself is recorded (URL + commit) and re-cloned on
+restore. **Symlinks** to files inside `$HOME` are followed: the real file's
+content is backed up (Prezto keeps `~/.zprofile` etc. as links into
+`~/.zprezto/runcoms`). Links to folders, outside `$HOME` or broken are skipped.
+
 Copies the common dotfiles (bash/zsh/fish, tmux, terminals, git, npm/cargo/pip,
 vim/nvim/emacs/VS Code) into `~/dotfiles`, then makes a git commit. The first
 run asks which folder to use (Enter keeps `~/dotfiles`) and remembers the answer.
@@ -58,7 +64,7 @@ removed from `$HOME` stay in the backup (git history keeps them anyway).
 - Names: `dot_x` → `.x`, `private_` → dir 0700, `executable_` → +x (combinable).
 - Skipped: `.git`, `README*`, `LICENSE*`, names listed in `.chezmu-ignore`.
 - Files with identical content are not rewritten; writes go through a temp file + rename.
-- Not handled: symlinks, templates, `exact_`, deleting files removed from the repo.
+- Not handled: restoring symlinks (followed links come back as regular files), templates, `exact_`, deleting files removed from the repo.
 
 ## Sync
 

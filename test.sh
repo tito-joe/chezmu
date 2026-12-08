@@ -214,3 +214,34 @@ CHEZMU_SHELL=/usr/bin/zsh "$here/chezmu" init -s "$dz" -t "$hz" >/dev/null
 grep -qx zsh "$dz/_chezmu/profile" && ! grep -qxE 'bash|fish' "$dz/_chezmu/profile" \
   || { echo "FAIL login shell detection"; cat "$dz/_chezmu/profile"; exit 1; }
 echo "ok shell"
+
+# ---- prezto + links: links to files in HOME are followed, others skipped
+hp2=$t/homep; dp=$t/dp; out_side=$t/outside; mkdir -p "$hp2/.zprezto/runcoms" "$hp2/.config/fish" "$out_side"
+git -C "$hp2/.zprezto" init -q
+echo 'export P=1' > "$hp2/.zprezto/runcoms/zprofile"; echo 'zstyle x' > "$hp2/.zprezto/runcoms/zpreztorc"
+echo 'a: password: hunter2' > "$hp2/.zprezto/runcoms/zshenv"
+echo rc > "$hp2/.zshrc"; echo out > "$out_side/zlogin"
+git -C "$hp2/.zprezto" add -A; git -C "$hp2/.zprezto" -c user.name=t -c user.email=t@t commit -qm p
+git -C "$hp2/.zprezto" remote add origin https://example.com/prezto.git
+ln -s "$hp2/.zprezto/runcoms/zprofile" "$hp2/.zprofile"
+ln -s "$hp2/.zprezto/runcoms/zpreztorc" "$hp2/.zpreztorc"
+ln -s "$hp2/.zprezto/runcoms/zshenv" "$hp2/.zshenv"     # secret: must be skipped
+ln -s "$out_side/zlogin" "$hp2/.zlogin"                 # outside home: skipped
+ln -s "$hp2/nowhere" "$hp2/.zlogout"                    # broken: skipped
+ln -s "$hp2/.config/fish" "$hp2/.p10k.zsh"              # link to a folder: skipped
+out=$(CHEZMU_SHELL=/usr/bin/zsh "$here/chezmu" init -s "$dp" -t "$hp2")
+echo "$out" | grep -qw prezto || { echo "FAIL detect prezto: $out"; exit 1; }
+"$here/chezmu" init -s "$dp" -t "$hp2" zsh prezto >/dev/null   # explicit: no real brew in tests
+v=$("$here/chezmu" backup -G -v -s "$dp" -t "$hp2")
+[ "$(cat "$dp/dot_zprofile")" = 'export P=1' ] && [ -f "$dp/dot_zpreztorc" ] && [ ! -L "$dp/dot_zprofile" ] \
+  || { echo "FAIL prezto link copy"; echo "$v"; exit 1; }
+for f in dot_zshenv dot_zlogin dot_zlogout dot_p10k.zsh dot_zprezto; do [ ! -e "$dp/$f" ] || { echo "FAIL copied $f"; exit 1; }; done
+echo "$v" | grep -q 'link outside home' && echo "$v" | grep -q 'broken link' && echo "$v" | grep -q 'link to a folder' \
+  || { echo "FAIL link skip reasons: $v"; exit 1; }
+[ "$(echo "$v" | grep -c 'dot_zshrc')" -le 1 ] || { echo "FAIL shared profile path visited twice"; exit 1; }
+grep -q '^prezto https://example.com/prezto.git [0-9a-f]\{40\}$' "$dp/_chezmu/prezto-clones.txt" || { echo "FAIL prezto manifest"; exit 1; }
+hq=$t/homeq; mkdir -p "$hq"
+"$here/chezmu" -n -t "$hq" "$dp" | grep -q 'prezto: would clone https://example.com/prezto.git' || { echo "FAIL prezto restore plan"; exit 1; }
+mkdir -p "$hq/.zprezto"; "$here/chezmu" -t "$hq" "$dp" | grep -q 'prezto: already installed' || { echo "FAIL prezto kept"; exit 1; }
+[ -f "$hq/.zprofile" ] && [ ! -L "$hq/.zprofile" ] && [ "$(cat "$hq/.zprofile")" = 'export P=1' ] || { echo "FAIL prezto restore file"; exit 1; }
+echo "ok prezto"

@@ -56,7 +56,10 @@ the direction or the profile names and `-s` instead.
 
 - `dot_x` is `.x`, `private_` means dir mode 0700, `executable_` adds +x.
 - `_chezmu/` holds chezmu's own files: `profile`, `Brewfile` (brew),
-  `ohmyzsh-clones.txt` (Oh My Zsh plugins re-cloned on restore).
+  `ohmyzsh-clones.txt` (Oh My Zsh plugins re-cloned on restore),
+  `prezto-clones.txt` (Prezto re-cloned on restore if `~/.zprezto` is missing).
+- Symlinks to files in `$HOME` are backed up as the real file's content; links
+  to folders, outside `$HOME` or broken are skipped (`-v` says why).
 - `.chezmu-ignore` lists names to skip on restore.
 
 ## Typical flows
@@ -67,5 +70,5 @@ the direction or the profile names and `-s` instead.
 **New machine:** user gives a repo URL → `chezmu -n -v <url>` → user approves
 → `chezmu <url>`. With brew: `brew bundle --file=<dir>/_chezmu/Brewfile` (ask first).
 
-**Not supported:** symlinks, templates, encryption, deleting files that were
+**Not supported:** restoring symlinks (they come back as files), templates, encryption, deleting files that were
 removed from the repo. Say so instead of working around it.

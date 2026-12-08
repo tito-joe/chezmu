@@ -389,6 +389,7 @@ var profiles = []profile{
 	{"bash", []string{".bashrc", ".bash_profile", ".bash_login", ".bash_logout", ".bash_aliases", ".profile", ".inputrc"}},
 	{"zsh", []string{".zshrc", ".zprofile", ".zshenv", ".zlogin", ".zlogout", ".p10k.zsh"}},
 	{"ohmyzsh", []string{".zshrc", ".zprofile", ".zshenv", ".p10k.zsh", ".oh-my-zsh/custom"}},
+	{"prezto", []string{".zshrc", ".zpreztorc", ".zprofile", ".zshenv", ".zlogin", ".zlogout", ".p10k.zsh"}},
 	{"fish", []string{".config/fish"}},
 	{"tmux", []string{".tmux.conf", ".config/tmux", ".screenrc"}},
 	{"git", []string{".gitconfig", ".gitignore_global", ".gitattributes_global", ".config/git"}},
@@ -536,7 +537,19 @@ func bvisit(path string, d fs.DirEntry, err error) error {
 		}
 		return nil
 	}
-	sb, ierr := d.Info()
+	src, via := path, "" // src: where the content is read from
+	if d.Type()&fs.ModeSymlink != 0 {
+		real, why := followLink(path)
+		if why != "" {
+			bSkipped++
+			if verbose {
+				fmt.Printf("skip   %s (%s)\n", path, why)
+			}
+			return nil
+		}
+		src, via = real, real
+	}
+	sb, ierr := os.Stat(src)
 	if ierr != nil || !sb.Mode().IsRegular() || sb.Size() > maxSize {
 		bSkipped++
 		if verbose {
@@ -548,7 +561,7 @@ func bvisit(path string, d fs.DirEntry, err error) error {
 		}
 		return nil
 	}
-	if hasSecret(path) {
+	if hasSecret(src) {
 		bSkipped++
 		if verbose {
 			fmt.Printf("skip   %s (looks like a secret)\n", path)
@@ -561,27 +574,55 @@ func bvisit(path string, d fs.DirEntry, err error) error {
 		mode = 0755
 	}
 	if ds, err := os.Stat(dst); err == nil {
-		if ds.Size() == sb.Size() && sameContent(path, dst) {
+		if ds.Size() == sb.Size() && sameContent(src, dst) {
 			bSame++
 			return nil
 		}
 		bChanged++
 		if verbose || dryRun {
-			fmt.Printf("update %s\n", dst)
+			fmt.Printf("update %s%s\n", dst, viaNote(via))
 		}
 	} else {
 		bNew++
 		if verbose || dryRun {
-			fmt.Printf("add    %s\n", dst)
+			fmt.Printf("add    %s%s\n", dst, viaNote(via))
 		}
 	}
 	if !dryRun {
 		if dir := parentDir(dst); dir != "" {
 			mkdirs(dir, 0755)
 		}
-		copyFile(path, dst, mode)
+		copyFile(src, dst, mode)
 	}
 	return nil
+}
+
+// followLink resolves a symlink found during backup. Only links to a regular
+// file inside $HOME are followed (Prezto keeps ~/.zprofile etc. as links into
+// ~/.zprezto/runcoms); why says why a link is skipped.
+func followLink(path string) (real, why string) {
+	real, err := filepath.EvalSymlinks(path)
+	if err != nil {
+		return "", "broken link"
+	}
+	st, err := os.Stat(real)
+	if err != nil {
+		return "", "broken link"
+	}
+	if st.IsDir() {
+		return "", "link to a folder"
+	}
+	if !strings.HasPrefix(real, homeRoot+"/") {
+		return "", "link outside home"
+	}
+	return real, ""
+}
+
+func viaNote(via string) string {
+	if via == "" {
+		return ""
+	}
+	return " (via link -> ~" + strings.TrimPrefix(via, homeRoot) + ")"
 }
 
 // ---------------------------------------------------- backup location
@@ -742,7 +783,10 @@ func loginShell() string {
 	return os.Getenv("SHELL")
 }
 
-var shellProfiles = map[string]bool{"bash": true, "zsh": true, "fish": true, "ohmyzsh": true}
+var shellProfiles = map[string]bool{"bash": true, "zsh": true, "fish": true, "ohmyzsh": true, "prezto": true}
+
+// zshAddon: frameworks that are picked only for a zsh login shell.
+var zshAddon = map[string]bool{"ohmyzsh": true, "prezto": true}
 
 func detectProfiles() {
 	rules := []struct {
@@ -750,7 +794,7 @@ func detectProfiles() {
 		probe []string
 	}{
 		{"bash", []string{".bashrc", ".bash_profile"}}, {"zsh", []string{".zshrc", ".zprofile"}},
-		{"ohmyzsh", []string{".oh-my-zsh"}}, {"fish", []string{".config/fish"}},
+		{"ohmyzsh", []string{".oh-my-zsh"}}, {"prezto", []string{".zprezto"}}, {"fish", []string{".config/fish"}},
 		{"tmux", []string{".tmux.conf", ".config/tmux"}}, {"git", []string{".gitconfig", ".config/git"}},
 		{"vim", []string{".vimrc", ".vim"}}, {"nvim", []string{".config/nvim"}},
 		{"emacs", []string{".emacs", ".emacs.d", ".config/emacs"}}, {"nano", []string{".nanorc"}},
@@ -765,7 +809,7 @@ func detectProfiles() {
 	base := shell[strings.LastIndexByte(shell, '/')+1:]
 	for _, r := range rules {
 		hit := base != "" && r.name == base // the login shell counts
-		if shellProfiles[r.name] && !hit && !(r.name == "ohmyzsh" && base == "zsh") {
+		if shellProfiles[r.name] && !hit && !(zshAddon[r.name] && base == "zsh") {
 			continue // only the login shell's files: zsh user -> .zshrc etc, not .bashrc
 		}
 		for _, p := range r.probe {
@@ -875,6 +919,37 @@ func gitOut(dir string, args ...string) (string, bool) {
 
 // omzManifest: Oh My Zsh custom plugins/themes are usually git clones, which
 // backup skips. Record where each came from (url + commit) so it can be cloned again.
+// preztoManifest records the ~/.zprezto clone (and contrib/ clones) so
+// restore can re-clone them; the clones themselves are never copied.
+func preztoManifest() {
+	var out strings.Builder
+	add := func(name, dir string) {
+		u, ok1 := gitOut(dir, "remote", "get-url", "origin")
+		r, ok2 := gitOut(dir, "rev-parse", "HEAD")
+		if ok1 && ok2 {
+			fmt.Fprintf(&out, "%s %s %s\n", name, u, r)
+		}
+	}
+	base := homeRoot + "/.zprezto"
+	add("prezto", base)
+	if ents, err := os.ReadDir(base + "/contrib"); err == nil {
+		for _, e := range ents {
+			if e.IsDir() && !strings.HasPrefix(e.Name(), ".") && exists(base+"/contrib/"+e.Name()+"/.git") {
+				add("contrib/"+e.Name(), base+"/contrib/"+e.Name())
+			}
+		}
+	}
+	if out.Len() == 0 {
+		return
+	}
+	if dryRun {
+		fmt.Print("prezto clones (would record):\n" + out.String())
+		return
+	}
+	mkdirs(dotdir+"/_chezmu", 0755)
+	writeFile(dotdir+"/_chezmu/prezto-clones.txt", out.String())
+}
+
 func omzManifest() {
 	var out strings.Builder
 	base := homeRoot + "/.oh-my-zsh"
@@ -1089,8 +1164,13 @@ func cmdBackup(args []string) int {
 			fmt.Printf(" %s", s)
 		}
 		fmt.Println()
+		seen := map[string]bool{} // profiles share files (zsh, ohmyzsh, prezto): visit once
 		for _, s := range sel {
 			for _, p := range findProfile(s).paths {
+				if seen[p] {
+					continue
+				}
+				seen[p] = true
 				abs := homeRoot + "/" + p
 				if _, err := os.Lstat(abs); err == nil {
 					filepath.WalkDir(abs, bvisit)
@@ -1099,6 +1179,9 @@ func cmdBackup(args []string) int {
 		}
 		if selected("ohmyzsh") {
 			omzManifest()
+		}
+		if selected("prezto") {
+			preztoManifest()
 		}
 		if selected("brew") {
 			brewDump()
@@ -1233,6 +1316,53 @@ func omzRestore(phase int) {
 	}
 }
 
+// preztoRestore clones Prezto (and contrib/ clones) at the recorded commits
+// when ~/.zprezto is missing. An existing ~/.zprezto is never touched.
+func preztoRestore() {
+	ls, ok := lines(srcRoot + "/_chezmu/prezto-clones.txt")
+	if !ok {
+		return
+	}
+	base := target + "/.zprezto"
+	if exists(base) {
+		fmt.Println("prezto: already installed")
+		return
+	}
+	for _, line := range ls {
+		f := strings.Fields(line)
+		if len(f) < 3 {
+			continue
+		}
+		name, url, rev := f[0], f[1], f[2]
+		okName := name == "prezto" || (len(name) > 8 && strings.HasPrefix(name, "contrib/") && !strings.ContainsAny(name[8:], "/. "))
+		if !okName || !safeURL(url) || !safeRev(rev) {
+			fmt.Fprintf(os.Stderr, "chezmu: refusing unsafe manifest line: %s\n", line)
+			continue
+		}
+		dest := base
+		if name != "prezto" {
+			dest = base + "/" + name
+		}
+		if dryRun {
+			fmt.Printf("prezto: would clone %s -> %s @ %s\n", url, dest, short(rev, 8))
+			continue
+		}
+		if run("git", "clone", "-q", "--recursive", url, dest) != 0 {
+			fmt.Fprintf(os.Stderr, "chezmu: clone failed: %s\n", url)
+			if name == "prezto" {
+				return
+			}
+			continue
+		}
+		if run("git", "-C", dest, "checkout", "-q", rev) != 0 {
+			fmt.Fprintf(os.Stderr, "chezmu: %s: commit %s not found, left at the default branch\n", name, short(rev, 8))
+		} else {
+			run("git", "-C", dest, "submodule", "update", "-q", "--init", "--recursive")
+		}
+		fmt.Printf("prezto: restored %s\n", dest)
+	}
+}
+
 // cmdHelp: instructions tailored to the machine it is running on.
 func cmdHelp() int {
 	shell := loginShell()
@@ -1267,11 +1397,12 @@ func cmdHelp() int {
 		fmt.Print(" not set yet")
 	}
 	fmt.Print("\n  detected here:")
-	zsh, omz, hasBrew := false, false, false
+	zsh, omz, prezto, hasBrew := false, false, false, false
 	for _, s := range sel {
 		fmt.Printf(" %s", s)
 		zsh = zsh || s == "zsh"
 		omz = omz || s == "ohmyzsh"
+		prezto = prezto || s == "prezto"
 		hasBrew = hasBrew || s == "brew"
 	}
 	fmt.Print("\n\n\n")
@@ -1298,12 +1429,17 @@ func cmdHelp() int {
 	} else if mac {
 		fmt.Println("  brew:   not found in PATH; install Homebrew, then `chezmu init ... brew`.")
 	}
+	if prezto {
+		fmt.Println("  Prezto: your runcoms (.zpreztorc, .zprofile, .zshenv...) are copied through\n" +
+			"          their links into ~/.zprezto; the clone itself is recorded in\n" +
+			"          _chezmu/prezto-clones.txt and re-cloned by `chezmu apply` if missing.")
+	}
 	if omz {
 		fmt.Println("  Oh My Zsh: .oh-my-zsh/custom is copied (your own files); plugins and themes that\n" +
 			"          are git clones are recorded in _chezmu/ohmyzsh-clones.txt (url + commit).\n" +
 			"          On a new machine `chezmu apply` installs oh-my-zsh if missing, then\n" +
 			"          re-clones each plugin/theme at its recorded commit. Nothing else to do.")
-	} else if zsh {
+	} else if zsh && !prezto {
 		fmt.Println("  zsh:    .zshrc .zprofile .zshenv are backed up. Using Oh My Zsh? chezmu init zsh ohmyzsh")
 	}
 	if strings.Contains(shell, "bash") && !mac {
@@ -1406,6 +1542,7 @@ func cmdApply(args []string) int {
 	loadIgnore()
 
 	omzRestore(0) // oh-my-zsh must exist before its custom/ files are copied in
+	preztoRestore()
 	if err := filepath.WalkDir(srcRoot, visit); err != nil {
 		die("walk failed: ", srcRoot, err)
 	}
