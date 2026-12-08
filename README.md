@@ -3,8 +3,8 @@
 [![build](https://github.com/tito-joe/chezmu/actions/workflows/build.yml/badge.svg)](https://github.com/tito-joe/chezmu/actions/workflows/build.yml)
 
 A tiny take on [chezmoi](https://www.chezmoi.io/): one static Go binary that
-**backs up** your dotfiles into a git-versioned folder and **restores** them
-from a repo. No templates, no encryption, no state database.
+**backs up** your dotfiles into a git-versioned folder, **restores** them
+from a repo, and **syncs** either way with one command. No templates, no encryption, no state database.
 
 ## Install
 
@@ -50,6 +50,17 @@ removed from `$HOME` stay in the backup (git history keeps them anyway).
 - Skipped: `.git`, `README*`, `LICENSE*`, names listed in `.chezmu-ignore`.
 - Files with identical content are not rewritten; writes go through a temp file + rename.
 - Not handled: symlinks, templates, `exact_`, deleting files removed from the repo.
+
+## Sync
+
+One command for both directions, using your saved backup folder:
+
+    chezmu where ~/dotfiles   # set the backup folder (run `chezmu where` to show it)
+    chezmu sync               # asks: 1) backup  $HOME -> folder, 2) restore  folder -> $HOME
+    chezmu sync backup        # no question, for scripts and cron
+    chezmu sync restore
+
+Plain `chezmu sync` needs a terminal to ask; in scripts, name the direction.
 
 ## Development
 
