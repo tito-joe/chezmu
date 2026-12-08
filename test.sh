@@ -95,10 +95,11 @@ git -C "$h4/.oh-my-zsh/custom/plugins/myplug" add -A
 git -C "$h4/.oh-my-zsh/custom/plugins/myplug" -c user.name=t -c user.email=t@t commit -qm p
 # no profile yet: backup refuses
 if "$here/chezmu" backup -s "$d4" -t "$h4" >/dev/null 2>&1; then echo "FAIL: backup without profile"; exit 1; fi
-# detection: login shell bash, oh-my-zsh dir present, brew in PATH
-out=$(PATH="$t/bin:$PATH" SHELL=/bin/bash "$here/chezmu" init -s "$d4" -t "$h4")
-for n in bash zsh ohmyzsh tmux git vim nvim brew; do echo "$out" | grep -qw "$n" || { echo "FAIL detect $n: $out"; exit 1; }; done
-help=$(PATH="$t/bin:$PATH" SHELL=/bin/bash HOME="$h4" XDG_DATA_HOME="$t/xdg2" "$here/chezmu" help)
+# detection: login shell zsh (so ohmyzsh too, not bash), brew in PATH
+out=$(PATH="$t/bin:$PATH" CHEZMU_SHELL=/bin/zsh "$here/chezmu" init -s "$d4" -t "$h4")
+for n in zsh ohmyzsh tmux git vim nvim brew; do echo "$out" | grep -qw "$n" || { echo "FAIL detect $n: $out"; exit 1; }; done
+echo "$out" | grep -qw bash && { echo "FAIL bash picked for a zsh user: $out"; exit 1; }
+help=$(PATH="$t/bin:$PATH" CHEZMU_SHELL=/bin/zsh HOME="$h4" XDG_DATA_HOME="$t/xdg2" "$here/chezmu" help)
 echo "$help" | grep -q 'Oh My Zsh' && echo "$help" | grep -q 'Brewfile' || { echo "FAIL help"; exit 1; }
 PATH="$t/bin:$PATH" "$here/chezmu" backup -s "$d4" -t "$h4" >/dev/null
 [ -f "$d4/_chezmu/Brewfile" ] && grep -q 'myplug.git' "$d4/_chezmu/ohmyzsh-clones.txt"
@@ -110,7 +111,8 @@ d5=$t/dots5
 [ -f "$d5/dot_bashrc" ] && [ ! -e "$d5/dot_zshrc" ] && [ ! -e "$d5/dot_vimrc" ]
 # apply never copies the _chezmu bookkeeping into home
 h6=$t/home6; mkdir "$h6"; "$here/chezmu" -t "$h6" "$d4" >/dev/null; [ ! -e "$h6/_chezmu" ]
-for f in dot_bashrc dot_zshrc dot_vimrc dot_tmux.conf dot_gitconfig dot_config/nvim/init.lua; do [ -f "$d4/$f" ] || { echo "FAIL common: $f"; exit 1; }; done
+for f in dot_zshrc dot_vimrc dot_tmux.conf dot_gitconfig dot_config/nvim/init.lua; do [ -f "$d4/$f" ] || { echo "FAIL common: $f"; exit 1; }; done
+[ ! -e "$d4/dot_bashrc" ] || { echo "FAIL zsh user got .bashrc"; exit 1; }
 for f in dot_config/other dot_vim/undo dot_pnpm-store dot_cargo/registry dot_npmrc; do [ ! -e "$d4/$f" ] || { echo "FAIL leaked: $f"; exit 1; }; done
 echo "ok backup"
 
@@ -151,7 +153,7 @@ cfg=$t/cfg; hp=$t/homep; mkdir -p "$hp"; echo 'alias q=r' > "$hp/.bashrc"
 python3 - "$here/chezmu" "$cfg" "$hp" "$t/chosen" <<'PY'
 import os, pty, sys
 exe, cfg, hp, chosen = sys.argv[1:]
-env = dict(os.environ, XDG_CONFIG_HOME=cfg, HOME=hp, SHELL="/bin/bash", PATH="/usr/bin:/bin")
+env = dict(os.environ, XDG_CONFIG_HOME=cfg, HOME=hp, CHEZMU_SHELL="/bin/bash", PATH="/usr/bin:/bin")
 pid, fd = pty.fork()
 if pid == 0:
     os.execve(exe, [exe, "init", "bash"], env)
@@ -205,3 +207,10 @@ hn=$t/homen; mkdir -p "$hn"
 XDG_CONFIG_HOME=$cr HOME=$hn "$here/chezmu" apply "$t/rd" >/dev/null
 [ ! -f "$hn/README.md" ] || { echo "FAIL readme restored into home"; exit 1; }
 echo "ok readme"
+
+# ---- shell detection: only the login shell's files (zsh user -> .zshrc, not .bashrc)
+hz=$t/homez; dz=$t/dz; mkdir -p "$hz/.config/fish"; echo a > "$hz/.bashrc"; echo b > "$hz/.zshrc"
+CHEZMU_SHELL=/usr/bin/zsh "$here/chezmu" init -s "$dz" -t "$hz" >/dev/null
+grep -qx zsh "$dz/_chezmu/profile" && ! grep -qxE 'bash|fish' "$dz/_chezmu/profile" \
+  || { echo "FAIL login shell detection"; cat "$dz/_chezmu/profile"; exit 1; }
+echo "ok shell"

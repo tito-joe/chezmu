@@ -18,6 +18,9 @@ Without [Task](https://taskfile.dev): `CGO_ENABLED=0 go build -o chezmu .`
 
 ## Back up
 
+Only your login shell's files are picked (zsh user: `.zshrc`, `.zprofile`...,
+not `.bashrc`); chezmu reads it from the system, not from `$SHELL`.
+
 Copies the common dotfiles (bash/zsh/fish, tmux, terminals, git, npm/cargo/pip,
 vim/nvim/emacs/VS Code) into `~/dotfiles`, then makes a git commit. The first
 run asks which folder to use (Enter keeps `~/dotfiles`) and remembers the answer.

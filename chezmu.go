@@ -723,6 +723,27 @@ func sysname() string {
 }
 
 // detectProfiles guesses profiles from the shell, tools and OS into sel.
+// loginShell is the user's real login shell: /etc/passwd first (the shell
+// running chezmu may differ, e.g. bash in an IDE when you log in with zsh),
+// then $SHELL. CHEZMU_SHELL overrides both (tests).
+func loginShell() string {
+	if s := os.Getenv("CHEZMU_SHELL"); s != "" {
+		return s
+	}
+	uid := fmt.Sprint(os.Getuid())
+	if ls, ok := lines("/etc/passwd"); ok {
+		for _, l := range ls {
+			f := strings.Split(l, ":")
+			if len(f) >= 7 && f[2] == uid && f[6] != "" {
+				return f[6]
+			}
+		}
+	}
+	return os.Getenv("SHELL")
+}
+
+var shellProfiles = map[string]bool{"bash": true, "zsh": true, "fish": true, "ohmyzsh": true}
+
 func detectProfiles() {
 	rules := []struct {
 		name  string
@@ -740,10 +761,13 @@ func detectProfiles() {
 		{"editorconfig", []string{".editorconfig"}},
 	}
 	sel = nil
-	shell := os.Getenv("SHELL")
+	shell := loginShell()
 	base := shell[strings.LastIndexByte(shell, '/')+1:]
 	for _, r := range rules {
 		hit := base != "" && r.name == base // the login shell counts
+		if shellProfiles[r.name] && !hit && !(r.name == "ohmyzsh" && base == "zsh") {
+			continue // only the login shell's files: zsh user -> .zshrc etc, not .bashrc
+		}
 		for _, p := range r.probe {
 			if hit {
 				break
@@ -1211,7 +1235,7 @@ func omzRestore(phase int) {
 
 // cmdHelp: instructions tailored to the machine it is running on.
 func cmdHelp() int {
-	shell := os.Getenv("SHELL")
+	shell := loginShell()
 	setHome(os.Getenv("HOME"), "HOME is unset or unreadable")
 	dotdir = resolveDir("", false)
 	sel = nil
