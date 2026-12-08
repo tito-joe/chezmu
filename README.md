@@ -62,6 +62,16 @@ One command for both directions, using your saved backup folder:
 
 Plain `chezmu sync` needs a terminal to ask; in scripts, name the direction.
 
+## For AI agents
+
+[`skills/chezmu/SKILL.md`](skills/chezmu/SKILL.md) teaches a coding agent
+(Claude Code and others that read SKILL.md) to use chezmu safely: preview
+first, never push. Install it for Claude Code:
+
+    mkdir -p ~/.claude/skills/chezmu
+    curl -fsSL https://raw.githubusercontent.com/tito-joe/chezmu/main/skills/chezmu/SKILL.md \
+      -o ~/.claude/skills/chezmu/SKILL.md
+
 ## Development
 
     task --list     # all tasks
