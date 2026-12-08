@@ -1,0 +1,62 @@
+# https://taskfile.dev  -  run `task --list`
+version: "3"
+
+vars:
+  BIN: chezmu
+  PREFIX: '{{.PREFIX | default (printf "%s/.local" .HOME)}}'
+  LDFLAGS: -s -w
+
+env:
+  CGO_ENABLED: "0"
+
+tasks:
+  default:
+    cmds: [task: build]
+
+  build:
+    desc: Build the static chezmu binary
+    sources: ["*.go", go.mod, go.sum]
+    generates: ["{{.BIN}}"]
+    cmds:
+      - go build -trimpath -ldflags="{{.LDFLAGS}}" -o {{.BIN}} .
+
+  vet:
+    desc: gofmt check + go vet
+    cmds:
+      - test -z "$(gofmt -l .)" || (gofmt -l . && echo "run gofmt -w ." && exit 1)
+      - go vet ./...
+
+  test:
+    desc: Run the end-to-end test script against the built binary
+    deps: [build]
+    cmds:
+      - ./test.sh
+
+  ci:
+    desc: What the GitHub pipeline runs
+    cmds:
+      - task: vet
+      - task: test
+
+  dist:
+    desc: Cross-compile release binaries into dist/
+    cmds:
+      - rm -rf dist && mkdir -p dist
+      - for: [linux/amd64, linux/arm64, darwin/amd64, darwin/arm64]
+        cmd: >-
+          GOOS={{splitList "/" .ITEM | first}} GOARCH={{splitList "/" .ITEM | last}}
+          go build -trimpath -ldflags="{{.LDFLAGS}}"
+          -o dist/{{.BIN}}-{{splitList "/" .ITEM | first}}-{{splitList "/" .ITEM | last}} .
+      - cd dist && sha256sum {{.BIN}}-* > SHA256SUMS
+
+  install:
+    desc: Install to PREFIX/bin (default ~/.local/bin)
+    deps: [build]
+    cmds:
+      - install -d {{.PREFIX}}/bin
+      - install -m 755 {{.BIN}} {{.PREFIX}}/bin/{{.BIN}}
+
+  clean:
+    desc: Remove build output
+    cmds:
+      - rm -rf {{.BIN}} dist
