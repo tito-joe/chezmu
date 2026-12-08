@@ -259,4 +259,11 @@ git -C "$hp2/.zprezto" remote set-url origin https://me:ghp_tok@github.com/x/pre
 "$here/chezmu" backup -G -s "$dp" -t "$hp2" >/dev/null
 grep -q '^prezto https://github.com/x/prezto.git ' "$dp/_chezmu/prezto-clones.txt" && ! grep -q ghp_tok "$dp/_chezmu/prezto-clones.txt" \
   || { echo "FAIL token kept in manifest"; cat "$dp/_chezmu/prezto-clones.txt"; exit 1; }
+# a ~/.zprezto that is not a clone must not record a parent repo (here: a git HOME)
+hg=$t/homegit; dg=$t/dgit; mkdir -p "$hg/.zprezto/runcoms"; echo rc > "$hg/.zshrc"
+git -C "$hg" init -q; git -C "$hg" remote add origin https://example.com/homedots.git
+git -C "$hg" add -A; git -C "$hg" -c user.name=t -c user.email=t@t commit -qm h
+"$here/chezmu" init -s "$dg" -t "$hg" zsh prezto >/dev/null
+"$here/chezmu" backup -G -s "$dg" -t "$hg" >/dev/null
+[ ! -e "$dg/_chezmu/prezto-clones.txt" ] || { echo "FAIL parent repo recorded as prezto"; cat "$dg/_chezmu/prezto-clones.txt"; exit 1; }
 echo "ok prezto"

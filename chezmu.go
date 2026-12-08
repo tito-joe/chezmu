@@ -957,6 +957,9 @@ func preztoManifest() {
 		}
 	}
 	base := homeRoot + "/.zprezto"
+	if !exists(base + "/.git") { // not a clone (copied, tarball): git -C would find a parent repo
+		return
+	}
 	add("prezto", base)
 	if ents, err := os.ReadDir(base + "/contrib"); err == nil {
 		for _, e := range ents {
